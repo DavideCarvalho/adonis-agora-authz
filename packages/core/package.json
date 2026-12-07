@@ -141,7 +141,7 @@
     "@adonisjs/core": "7.7.2",
     "@adonisjs/lucid": "22.5.1",
     "@cerbos/http": "0.30.3",
-    "@tanstack/intent": "0.5.6",
+    "@tanstack/intent": "0.5.7",
     "@testcontainers/mysql": "12.2.2",
     "@testcontainers/postgresql": "12.2.2",
     "@types/node": "26.6.11",
