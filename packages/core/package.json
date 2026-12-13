@@ -144,7 +144,7 @@
     "@tanstack/intent": "0.5.7",
     "@testcontainers/mysql": "12.2.2",
     "@testcontainers/postgresql": "12.2.2",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@vinejs/vine": "4.4.0",
     "better-sqlite3": "13.2.0",
