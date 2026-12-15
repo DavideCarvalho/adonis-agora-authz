@@ -1,5 +1,11 @@
 # @adonis-agora/authz
 
+## 1.0.1
+
+### Patch Changes
+
+- [#309](https://github.com/DavideCarvalho/adonis-agora-authz/pull/309) [`726e2b9`](https://github.com/DavideCarvalho/adonis-agora-authz/commit/726e2b9f87e9a5b0f32702c19e587d54737ae0a6) Thanks [@DavideCarvalho](https://github.com/DavideCarvalho)! - chore(deps): refresh dependency versions within patch/minor ranges.
+
 ## 1.0.0
 
 ### Major Changes
