@@ -1,5 +1,11 @@
 # @adonis-agora/authz
 
+## 1.1.0
+
+### Minor Changes
+
+- [#319](https://github.com/DavideCarvalho/adonis-agora-authz/pull/319) [`dcbcb49`](https://github.com/DavideCarvalho/adonis-agora-authz/commit/dcbcb49fb7c87ee8a7b85f155cd4697ecc91a212) Thanks [@DavideCarvalho](https://github.com/DavideCarvalho)! - Support `configProvider` resolution and live config reload on the main singleton (`reload(nextConfig?)`), with validation, atomic swap, rollback to the previous config on failure, and boot-only field guards.
+
 ## 1.0.1
 
 ### Patch Changes
