@@ -1,5 +1,5 @@
 import { AuthzService } from '../authz_service.js';
-import type { AuthzConfig } from '../define_config.js';
+import { authzConfigOf } from '../config_access.js';
 import type { AuthzDevToolsDeps } from './tools.js';
 
 /** The slice of the AdonisJS app {@link authzDevToolsDepsOf} reads. */
@@ -15,7 +15,7 @@ export interface AuthzDevToolsApp {
  * see the same thing.
  */
 export function authzDevToolsDepsOf(app: AuthzDevToolsApp): AuthzDevToolsDeps {
-  const config = () => app.config.get<AuthzConfig>('authz', {}) ?? {};
+  const config = () => authzConfigOf(app as never) ?? {};
   return {
     service: () => app.container.make(AuthzService),
     catalog: () => config().catalog,

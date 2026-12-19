@@ -28,6 +28,7 @@ export type AuthzQueryService = Pick<
   | 'subjectsWithRole'
   | 'permissionCatalog'
   | 'createCache'
+  | 'reload'
 > & { readonly store: PermissionStore };
 
 /**
@@ -120,6 +121,7 @@ const service: AuthzQueryService = {
     (await resolveAuthzService()).effectiveRolesForRef(...args),
   subjectsWithRole: async (...args) => (await resolveAuthzService()).subjectsWithRole(...args),
   permissionCatalog: async () => (await resolveAuthzService()).permissionCatalog(),
+  reload: async (nextConfig) => (await resolveAuthzService()).reload(nextConfig),
   store,
   // Sync by contract; the cache memoizes PROMISES, so a lazily-resolved roles source is fine.
   createCache: () =>

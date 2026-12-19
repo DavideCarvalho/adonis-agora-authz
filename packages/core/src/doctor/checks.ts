@@ -1,6 +1,7 @@
 import type { ApplicationService } from '@adonisjs/core/types';
 import { AGORA_CONTEXT_TENANCY } from '../agora/tenancy.js';
 import { AuthzService } from '../authz_service.js';
+import { authzConfigOf } from '../config_access.js';
 import type { AuthzConfig } from '../define_config.js';
 import type { LucidPermissionStore } from '../stores/lucid.js';
 import type { AgoraDoctorCheck, AgoraDoctorResult } from './agora_doctor.js';
@@ -8,7 +9,7 @@ import type { AgoraDoctorCheck, AgoraDoctorResult } from './agora_doctor.js';
 const DOCS = 'https://davidecarvalho.github.io/agora/docs/authz';
 
 function configOf(app: ApplicationService): AuthzConfig {
-  return app.config.get<AuthzConfig>('authz', {});
+  return authzConfigOf(app);
 }
 
 /** Whether context tenancy is on: the published slot when context loaded, else `config/context.ts`. */

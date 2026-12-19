@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineConfig } from '../src/define_config.js';
 
 describe('authz service singleton', () => {
   beforeEach(() => {
@@ -99,6 +100,19 @@ describe('authz service singleton — store and cache', () => {
     await expect(service.store.getRoleAssignments(ref)).resolves.toEqual([
       { role: 'editor', source: 'scim', tenantId: null },
     ]);
+  });
+
+  it('forwards reload() to the resolved service and returns the applied config', async () => {
+    const reload = vi.fn().mockResolvedValue({ default: 'mem' });
+    const make = vi.fn().mockResolvedValue({ reload });
+    const { setBootedApp } = await import('./booted_app.js');
+    setBootedApp({ container: { make } } as never);
+    const { default: service } = await import('./main.js');
+
+    const next = defineConfig({ default: 'mem' });
+    await expect(service.reload(next)).resolves.toEqual({ default: 'mem' });
+    expect(reload).toHaveBeenCalledWith(next);
+    expect(make).toHaveBeenCalledTimes(1);
   });
 
   it('createCache() is sync and memoizes over the lazily-resolved service', async () => {
