@@ -1,7 +1,7 @@
 import { BaseCommand } from '@adonisjs/core/ace';
 import type { CommandOptions } from '@adonisjs/core/types/ace';
 import { AuthzService } from '../src/authz_service.js';
-import type { AuthzConfig } from '../src/define_config.js';
+import { authzConfigOf } from '../src/config_access.js';
 
 /**
  * `node ace authz:sync` — seed roles and permissions from the `catalog` declared
@@ -14,8 +14,7 @@ export default class AuthzSync extends BaseCommand {
 
   override async run(): Promise<void> {
     const authz = await this.app.container.make(AuthzService);
-    const config = this.app.config.get<AuthzConfig>('authz', {});
-    const catalog = config.catalog;
+    const catalog = authzConfigOf(this.app).catalog;
 
     if (!catalog || (!catalog.permissions?.length && !catalog.roles)) {
       this.logger.warning('No catalog declared in config/authz.ts — nothing to sync.');

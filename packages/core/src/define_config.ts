@@ -115,6 +115,27 @@ export function defineConfig(config: AuthzConfig): AuthzConfig {
 }
 
 /**
+ * The store the provider builds: the `default` entry, else the first one. Throws the provider's
+ * clear errors for an empty `stores` map or a `default` that names no configured store — shared
+ * by boot and `AuthzService.reload`.
+ */
+export function activeStoreEntry(config: AuthzConfig): { key: string; provider: StoreProvider } {
+  const providers = config.stores ?? {};
+  if (Object.keys(providers).length === 0) {
+    throw new Error('@adonis-agora/authz: config.stores is empty — define at least one store.');
+  }
+  const activeKey = config.default ?? Object.keys(providers)[0];
+  if (!activeKey || !providers[activeKey]) {
+    throw new Error(
+      `@adonis-agora/authz: config.default is "${String(config.default)}", but config.stores.${String(
+        config.default,
+      )} is not defined`,
+    );
+  }
+  return { key: activeKey, provider: providers[activeKey] as StoreProvider };
+}
+
+/**
  * The store the provider builds (`default`, else the first one), for telescope's Architecture
  * page. Only the active one: the other named stores are never opened. A Lucid store on its
  * connection (the app's default when omitted); the memory store uses nothing.

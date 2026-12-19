@@ -18,7 +18,7 @@ import {
   type DecisionVerdict,
   normalizeVerdict,
 } from './decision_provider.js';
-import type { AuthzCatalog } from './define_config.js';
+import type { AuthzCatalog, AuthzConfig } from './define_config.js';
 import { PermissionCache } from './permission_cache.js';
 import { permissionSatisfied } from './permission_matcher.js';
 import { currentRequestScope } from './request_scope.js';
@@ -208,6 +208,39 @@ export interface AuthzServiceOptions {
    * tenant to authz roles there. Off (or no `@adonis-agora/context`): unchanged behaviour.
    */
   tenancy?: AuthzTenancyOption;
+  /**
+   * The resolved `config/authz.ts` applied to this service. Set by `AuthzProvider`; a direct
+   * `new AuthzService(...)` has no config file and starts from `{}`.
+   *
+   * @internal
+   */
+  config?: AuthzConfig;
+  /**
+   * Provider hooks that re-resolve `config/authz.ts` and build the next config-dependent state on
+   * {@link AuthzService.reload}. A direct `new AuthzService(...)` has none and cannot reload.
+   *
+   * @internal
+   */
+  configHooks?: AuthzConfigHooks;
+}
+
+/** The next state built by a provider before {@link AuthzService.reload} swaps it in. @internal */
+export interface AuthzServiceState {
+  config: AuthzConfig;
+  options: AuthzServiceOptions;
+}
+
+/** How a provider-bound {@link AuthzService} resolves and rebuilds its config on reload. @internal */
+export interface AuthzConfigHooks {
+  /** Without an input: re-resolve `config/authz.ts` (including a `configProvider`) and validate it. */
+  resolve(nextConfig?: AuthzConfig): Promise<AuthzConfig>;
+  /** Validate boot-only constraints and build the next config-dependent state from `config`. */
+  build(
+    config: AuthzConfig,
+    previous: { config: AuthzConfig; store: PermissionStore },
+  ): Promise<AuthzServiceState>;
+  /** Called synchronously right after the service swaps to `config` (config readers update too). */
+  applied?(config: AuthzConfig): void;
 }
 
 function normalizeTenantResolver(value: string | TenantScope | undefined): TenantScope | undefined {
@@ -229,46 +262,73 @@ function normalizeTenantResolver(value: string | TenantScope | undefined): Tenan
  *   4. otherwise deny.
  */
 export class AuthzService {
-  readonly store: PermissionStore;
-  private readonly superAdmin: SuperAdminHook | undefined;
-  private readonly resolveSubjectRef: ResolveSubjectRef;
-  private readonly tenant: TenantResolver | undefined;
-  private readonly resolveTenant: (() => string | undefined) | undefined;
-  private readonly superAdminRoles: ReadonlySet<string>;
-  private readonly roleGrants: Record<string, string[]> | undefined;
-  private readonly catalog: AuthzCatalog | undefined;
-  private readonly tenancyOption: AuthzTenancyOption | undefined;
-  private readonly resolveRolesFn:
+  #store!: PermissionStore;
+  private superAdmin: SuperAdminHook | undefined;
+  private resolveSubjectRef!: ResolveSubjectRef;
+  private tenant: TenantResolver | undefined;
+  private resolveTenant: (() => string | undefined) | undefined;
+  private superAdminRoles!: ReadonlySet<string>;
+  private roleGrants: Record<string, string[]> | undefined;
+  private catalog: AuthzCatalog | undefined;
+  private tenancyOption: AuthzTenancyOption | undefined;
+  private resolveRolesFn:
     | ((user: SubjectRef, scope?: TenantScope) => Promise<string[]> | string[])
     | undefined;
-  private readonly resolveRoleMembersFn:
+  private resolveRoleMembersFn:
     | ((
         role: string,
         scope?: TenantScope,
       ) => Promise<Array<string | SubjectRefInput>> | Array<string | SubjectRefInput>)
     | undefined;
-  private readonly resolveGlobalRoleMembersFn:
+  private resolveGlobalRoleMembersFn:
     | ((
         role: string,
         scope?: TenantScope,
       ) => Promise<Array<string | SubjectRefInput>> | Array<string | SubjectRefInput>)
     | undefined;
+
+  #scopes!: ScopeRegistry;
+  #decisionProvider: DecisionProvider | undefined;
+  #config: AuthzConfig;
+  #configHooks: AuthzConfigHooks | undefined;
+  #reloadQueue: Promise<void> = Promise.resolve();
+
+  /** The permission store currently backing this service. Swapped on {@link reload}. */
+  get store(): PermissionStore {
+    return this.#store;
+  }
 
   /** The query-scope registry (resource → scope filter). See {@link scope}. */
-  readonly scopes: ScopeRegistry;
+  get scopes(): ScopeRegistry {
+    return this.#scopes;
+  }
 
   /** The external decision point, when configured. See {@link DecisionProvider}. */
-  readonly decisionProvider: DecisionProvider | undefined;
+  get decisionProvider(): DecisionProvider | undefined {
+    return this.#decisionProvider;
+  }
+
+  /** The resolved `config/authz.ts` currently applied (swapped on {@link reload}). */
+  get config(): AuthzConfig {
+    return this.#config;
+  }
 
   /** One {@link PermissionCache} per request object (see {@link currentRequestScope}). */
-  private readonly requestCaches = new WeakMap<object, PermissionCache>();
+  private requestCaches = new WeakMap<object, PermissionCache>();
 
   /** Stable reference so {@link PermissionCache.matcher} memoizes across checks. */
   private readonly grantsForRoles = (roles: readonly string[]): string[] =>
     this.rolePermissionGrants(roles);
 
   constructor(options: AuthzServiceOptions) {
-    this.store = options.store;
+    const { config, configHooks, ...state } = options;
+    this.#configHooks = configHooks;
+    this.#config = config ?? {};
+    this.#applyState(state);
+  }
+
+  #applyState(options: AuthzServiceOptions) {
+    this.#store = options.store;
     this.superAdmin = options.superAdmin;
     this.resolveSubjectRef = options.resolveSubjectRef ?? defaultResolveSubjectRef;
     this.tenant = options.tenant;
@@ -279,9 +339,58 @@ export class AuthzService {
     this.resolveRolesFn = options.resolveRoles;
     this.resolveRoleMembersFn = options.resolveRoleMembers;
     this.resolveGlobalRoleMembersFn = options.resolveGlobalRoleMembers;
-    this.scopes = options.scopes ?? new ScopeRegistry();
-    this.decisionProvider = options.decisionProvider;
+    this.#scopes = options.scopes ?? new ScopeRegistry();
+    this.#decisionProvider = options.decisionProvider;
     this.tenancyOption = options.tenancy;
+  }
+
+  /**
+   * Reload `config/authz.ts` in place, keeping this same {@link AuthzService} instance (the
+   * `@adonis-agora/authz/services/main` singleton and anything holding the service keep working).
+   *
+   * - Without arguments: re-resolves the config source — `config/authz.ts`, including a
+   *   `configProvider` that pulls values from a config server / `@adonis-agora/config`.
+   * - With a config: validates and applies that config directly.
+   *
+   * The next config goes through `defineConfig` and the library's store checks, and the
+   * config-dependent pieces are built BEFORE anything is swapped. The active store is reused when
+   * its key and provider did not change; a changed store factory builds the new store (the old one
+   * has no close hook and is left to GC). If resolving, validating or building fails, this throws
+   * and the previous configuration keeps serving untouched. Boot-wired `devTools` enable/disable
+   * is refused with an error until restart.
+   *
+   * ```ts
+   * import authz from '@adonis-agora/authz/services/main'
+   * await authz.reload()
+   * ```
+   */
+  reload(nextConfig?: AuthzConfig): Promise<AuthzConfig> {
+    const run = this.#reloadQueue.then(
+      () => this.#performReload(nextConfig),
+      () => this.#performReload(nextConfig),
+    );
+    this.#reloadQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  async #performReload(nextConfig?: AuthzConfig): Promise<AuthzConfig> {
+    const hooks = this.#configHooks;
+    if (!hooks) {
+      throw new Error(
+        '[@adonis-agora/authz] reload() is only available on the AuthzService bound by AuthzProvider (config/authz.ts). Register the authz provider, or call reload() on that singleton.',
+      );
+    }
+    const config = await hooks.resolve(nextConfig);
+    const next = await hooks.build(config, { config: this.#config, store: this.#store });
+    // Atomic, synchronous swap: everything is built and validated before this line.
+    this.#config = next.config;
+    this.#applyState(next.options);
+    this.requestCaches = new WeakMap();
+    hooks.applied?.(this.#config);
+    return this.#config;
   }
 
   /**

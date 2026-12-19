@@ -48,6 +48,53 @@ node ace authz:assignments:add editor 42
 See the [docs](./docs) for concepts (wildcards, tenancy), config drivers, the
 Lucid mixin, ace commands and testing.
 
+## Live config reload
+
+`config/authz.ts` can export a plain config object as before, or a `configProvider` from
+`@adonisjs/core` when the values come from a config server / `@adonis-agora/config`:
+
+```ts title="config/authz.ts"
+import { configProvider } from '@adonisjs/core'
+import { defineConfig, stores } from '@adonis-agora/authz'
+
+export default configProvider.create(async () =>
+  defineConfig({
+    default: 'lucid',
+    stores: {
+      memory: stores.memory(),
+      lucid: stores.lucid({ connection: 'pg' }),
+    },
+    roleGrants: { editor: ['posts.edit'] },
+  }),
+)
+```
+
+Import the service singleton and call `authz.reload()` to re-resolve the source (or
+`authz.reload(nextConfig)` to apply a config directly). The `AuthzService` instance behind the
+singleton and the `services/main` object stay the same; on failure the previous config keeps
+serving. With `@adonis-agora/config`, subscribe to the keys that may change:
+
+```ts
+import config from '@adonis-agora/config/services/main'
+import authz from '@adonis-agora/authz/services/main'
+
+config.onChange('authz.*', () => authz.reload())
+```
+
+Reload swaps the config-dependent pieces atomically: the active store (reused when its key and
+provider are unchanged; built-in `stores.memory()` / `stores.lucid()` compare by options, custom
+factories by reference), `superAdmin`, `resolveSubjectRef`, `tenant`, `resolveTenant`,
+`superAdminRoles`, `resolveRoles`, `resolveRoleMembers`, `resolveGlobalRoleMembers`, `roleGrants`,
+`catalog`, `scopes`, `decisionProvider` and `tenancy`. A changed store factory builds a new store
+(the old one has no close hook and is left to GC); existing per-request caches are dropped.
+
+Caveats: enabling/disabling `devTools` is boot-wired and rejected on reload (restart to change
+it; its hooks/options inside an already-enabled `devTools` are read live). The `authz.schema`
+doctor check is registered at boot from the active store's `schema`, so switching a store's
+schema on reload applies to runtime queries while the doctor check set changes after restart.
+An invalid config, a failing store factory or a boot-only change throws and keeps the previous
+config working.
+
 ## Dashboards
 
 `authorizeByRoles({ roles: ['ADMIN'] })` is the `authorize` hook for the
