@@ -61,7 +61,7 @@
   },
   "devDependencies": {
     "@adonis-agora/authz": "workspace:*",
-    "@inertiajs/react": "3.11.0",
+    "@inertiajs/react": "3.12.0",
     "@tanstack/intent": "0.5.7",
     "@testing-library/react": "16.3.3",
     "@types/node": "26.6.12",
