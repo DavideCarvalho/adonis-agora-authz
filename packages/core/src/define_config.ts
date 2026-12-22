@@ -16,8 +16,9 @@ export interface AuthzConfig {
   /**
    * Opt-in cross-request cache for STORE reads (roles/permissions per subject+tenant).
    * Default off. `true` → 30 s TTL, 10 000 entries; object tunes `ttl` (ms) and
-   * `maxEntries`. Context roles and `resolveRoles` stay per-request; provisioning
-   * clears the cache after every mapped action, and `authz.clearCache()` clears it manually.
+   * `maxEntries`. Context roles and `resolveRoles` stay per-request; built-in store
+   * mutations and provisioning clear the cache automatically, and `authz.clearCache()`
+   * clears it manually (custom stores after direct writes).
    */
   cache?: AuthzCacheConfig;
   /** Optional super-admin hook: `true` allows, `false` denies, nullish falls through. */

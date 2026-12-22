@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { notifyStoreMutation } from '../shared_cache.js';
 import {
   compareSubjectRoleAssignments,
   normalizeRoleSource,
@@ -98,6 +99,7 @@ export class MemoryPermissionStore implements PermissionStore {
     const id = randomUUID();
     this.roles.set(name, id);
     this.stamp(id);
+    notifyStoreMutation(this);
     return id;
   }
 
@@ -107,6 +109,7 @@ export class MemoryPermissionStore implements PermissionStore {
     const id = randomUUID();
     this.permissions.set(name, id);
     this.stamp(id);
+    notifyStoreMutation(this);
     return id;
   }
 
@@ -117,19 +120,24 @@ export class MemoryPermissionStore implements PermissionStore {
     if (this.rolePermissions.has(key)) return;
     this.rolePermissions.add(key);
     this.touch(roleId);
+    notifyStoreMutation(this);
   }
 
   async revokePermissionFromRole(roleName: string, permissionName: string): Promise<void> {
     const roleId = this.roles.get(roleName);
     const permissionId = this.permissions.get(permissionName);
     if (!roleId || !permissionId) return;
-    if (this.rolePermissions.delete(compositeKey(roleId, permissionId))) this.touch(roleId);
+    if (this.rolePermissions.delete(compositeKey(roleId, permissionId))) {
+      this.touch(roleId);
+      notifyStoreMutation(this);
+    }
   }
 
   async assignRole(user: SubjectRef, roleName: string, scope?: RoleAssignmentScope): Promise<void> {
     const source = normalizeRoleSource(scope?.source);
     const roleId = await this.createRole(roleName);
     this.addAssignment(user, roleId, normalizeTenant(scope), source);
+    notifyStoreMutation(this);
   }
 
   private addAssignment(user: SubjectRef, roleId: string, tenantId: string, source: string): void {
@@ -169,6 +177,7 @@ export class MemoryPermissionStore implements PermissionStore {
           (source === undefined || r.source === source)
         ),
     );
+    notifyStoreMutation(this);
   }
 
   async setSubjectRoles(
@@ -194,6 +203,7 @@ export class MemoryPermissionStore implements PermissionStore {
         ),
     );
     for (const roleId of wanted) this.addAssignment(user, roleId, tenantId, source);
+    notifyStoreMutation(this);
   }
 
   async getRoleAssignments(user: SubjectRef, scope?: TenantScope): Promise<RoleAssignment[]> {
@@ -222,6 +232,7 @@ export class MemoryPermissionStore implements PermissionStore {
     this.timestamps.delete(roleId);
     this.subjectRoles = this.subjectRoles.filter((r) => r.roleId !== roleId);
     this.dropRolePermissions(roleId);
+    notifyStoreMutation(this);
     return true;
   }
 
@@ -246,6 +257,7 @@ export class MemoryPermissionStore implements PermissionStore {
     for (const key of after) this.rolePermissions.add(key);
     const changed = before.size !== after.size || [...after].some((key) => !before.has(key));
     if (changed) this.touch(roleId);
+    notifyStoreMutation(this);
   }
 
   async listRoleAssignments(filter: RoleAssignmentFilter = {}): Promise<SubjectRoleAssignment[]> {
@@ -281,6 +293,7 @@ export class MemoryPermissionStore implements PermissionStore {
       r.subjectType !== user.type || r.subjectId !== user.id;
     this.subjectRoles = this.subjectRoles.filter(other);
     this.subjectPermissions = this.subjectPermissions.filter(other);
+    notifyStoreMutation(this);
   }
 
   async giveSubjectPermission(user: SubjectRef, permissionName: string): Promise<void> {
@@ -297,6 +310,7 @@ export class MemoryPermissionStore implements PermissionStore {
         createdAt: this.now(),
       });
     }
+    notifyStoreMutation(this);
   }
 
   async revokeSubjectPermission(user: SubjectRef, permissionName: string): Promise<void> {
@@ -310,6 +324,7 @@ export class MemoryPermissionStore implements PermissionStore {
           r.permissionId === permissionId
         ),
     );
+    notifyStoreMutation(this);
   }
 
   /** Tenant rows visible for a request: global always, plus the tenant's own. */

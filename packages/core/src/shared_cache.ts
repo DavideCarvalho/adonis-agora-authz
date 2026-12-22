@@ -55,6 +55,26 @@ interface CacheEntry {
 const cachesByStore = new WeakMap<PermissionStore, Set<SharedStoreCache>>();
 
 /**
+ * Stores that share an invalidation scope (e.g. a Lucid `withClient` view and its parent)
+ * resolve to the same WeakMap key, so a mutation through either clears every cache.
+ */
+const sharedScopes = new WeakMap<PermissionStore, PermissionStore>();
+
+function scopeOf(store: PermissionStore): PermissionStore {
+  return sharedScopes.get(store) ?? store;
+}
+
+/** Make `target` (a view/derived store) share `source`'s cache invalidation scope. */
+export function linkSharedCacheScope(target: PermissionStore, source: PermissionStore): void {
+  sharedScopes.set(target, scopeOf(source));
+}
+
+/** Called by built-in stores after any mutation so cached reads are dropped on write. */
+export function notifyStoreMutation(store: PermissionStore): void {
+  clearSharedStoreCaches(store);
+}
+
+/**
  * Opt-in cross-request cache for the two hot STORE reads only:
  * `getRolesForSubject` and `getPermissionsForSubject`. Request-local inputs
  * (context token roles, tenant roles, `resolveRoles`) are deliberately NOT
@@ -64,8 +84,8 @@ const cachesByStore = new WeakMap<PermissionStore, Set<SharedStoreCache>>();
  * Entries are memoized promises (concurrent reads dedupe), expire after `ttl`
  * ms, are LRU-evicted past `maxEntries`, and a rejected read is dropped so the
  * next check retries. Invalidation: {@link clear}, {@link clearSharedStoreCaches}
- * (called by `defineAuthzProvisioning` after every mapped action), or
- * `AuthzService.clearCache()`.
+ * (called by built-in store mutations and `defineAuthzProvisioning` after every
+ * mapped action), or `AuthzService.clearCache()`.
  */
 export class SharedStoreCache {
   private entries = new Map<string, CacheEntry>();
@@ -76,10 +96,11 @@ export class SharedStoreCache {
     private readonly maxEntries: number,
     private readonly now: () => number = Date.now,
   ) {
-    let set = cachesByStore.get(store);
+    const scope = scopeOf(store);
+    let set = cachesByStore.get(scope);
     if (!set) {
       set = new Set();
-      cachesByStore.set(store, set);
+      cachesByStore.set(scope, set);
     }
     set.add(this);
   }
@@ -101,10 +122,11 @@ export class SharedStoreCache {
   /** Stop receiving invalidations (used when the service rebuilds/reloads its cache). */
   dispose(): void {
     this.clear();
-    const set = cachesByStore.get(this.store);
+    const scope = scopeOf(this.store);
+    const set = cachesByStore.get(scope);
     if (!set) return;
     set.delete(this);
-    if (set.size === 0) cachesByStore.delete(this.store);
+    if (set.size === 0) cachesByStore.delete(scope);
   }
 
   private read(
@@ -148,7 +170,7 @@ export class SharedStoreCache {
 
 /** Clear every live shared cache reading from `store` (all services using it). */
 export function clearSharedStoreCaches(store: PermissionStore): void {
-  const set = cachesByStore.get(store);
+  const set = cachesByStore.get(scopeOf(store));
   if (!set) return;
   for (const cache of set) cache.clear();
 }

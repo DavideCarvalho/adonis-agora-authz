@@ -144,8 +144,9 @@ export interface AuthzServiceOptions {
    * the existing behavior: every request reads the store once per (subject, tenant).
    * `true` uses the defaults (30 s TTL, 10 000 entries); an object tunes `ttl` (ms) and
    * `maxEntries` (LRU). Context/token roles and `resolveRoles` are never cached across
-   * requests. Invalidate with {@link AuthzService.clearCache} after direct store writes
-   * (provisioning does it automatically), or let the TTL expire.
+   * requests. Built-in Memory/Lucid stores and provisioning clear the cache automatically
+   * after writes; custom stores can call {@link AuthzService.clearCache} after direct
+   * writes, or let the TTL expire.
    */
   cache?: AuthzCacheConfig;
   superAdmin?: SuperAdminHook;
@@ -662,8 +663,8 @@ export class AuthzService {
 
   /**
    * Clear the opt-in cross-request store cache for the active store (every service reading
-   * from that store). A no-op when the cache is disabled. Provisioning actions clear it
-   * automatically after each mapped action.
+   * from that store). A no-op when the cache is disabled. Built-in store mutations and
+   * provisioning actions clear it automatically; call this after writes to a custom store.
    */
   clearCache(): void {
     clearSharedStoreCaches(this.#store);
