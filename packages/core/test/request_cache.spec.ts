@@ -167,14 +167,17 @@ describe('per-request cache by default', () => {
     expect(await service.can(user, 'posts.edit')).toBe(true);
   });
 
-  it('outside a request every call still reads the store', async () => {
-    const { service, reads } = await setup();
+  it('outside a request the default store cache dedupes reads; cache: false reads every call', async () => {
+    const on = await setup();
     const user = new User('1');
+    await on.service.can(user, 'posts.edit');
+    await on.service.can(user, 'posts.edit');
+    expect(on.reads.permissions).toHaveBeenCalledTimes(1);
 
-    await service.can(user, 'posts.edit');
-    await service.can(user, 'posts.edit');
-
-    expect(reads.permissions).toHaveBeenCalledTimes(2);
+    const off = await setup({ cache: false });
+    await off.service.can(user, 'posts.edit');
+    await off.service.can(user, 'posts.edit');
+    expect(off.reads.permissions).toHaveBeenCalledTimes(2);
   });
 
   it('matching a 200-grant set does not re-split every grant per check', async () => {

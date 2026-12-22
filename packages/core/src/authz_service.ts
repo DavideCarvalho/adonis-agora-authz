@@ -139,13 +139,13 @@ export type TenantResolver = () => string | undefined | TenantScope | undefined;
 export interface AuthzServiceOptions {
   store: PermissionStore;
   /**
-   * Opt-in cross-request cache for the hot STORE reads only (`getRolesForSubject` /
-   * `getPermissionsForSubject`), keyed by (subject, tenant). `false`/unset (default) keeps
-   * the existing behavior: every request reads the store once per (subject, tenant).
-   * `true` uses the defaults (30 s TTL, 10 000 entries); an object tunes `ttl` (ms) and
+   * Cross-request cache for the hot STORE reads only (`getRolesForSubject` /
+   * `getPermissionsForSubject`), keyed by (subject, tenant). 2.x: enabled by default
+   * (30 s TTL, 10 000 entries); `false` disables it, an object tunes `ttl` (ms) and
    * `maxEntries` (LRU). Context/token roles and `resolveRoles` are never cached across
-   * requests. Invalidate with {@link AuthzService.clearCache} after direct store writes
-   * (provisioning does it automatically), or let the TTL expire.
+   * requests. Built-in Memory/Lucid stores clear the cache automatically after every
+   * mutation (provisioning does too); custom stores can call {@link AuthzService.clearCache}
+   * after direct writes, or let the TTL expire.
    */
   cache?: AuthzCacheConfig;
   superAdmin?: SuperAdminHook;
@@ -332,7 +332,7 @@ export class AuthzService {
   /** One {@link PermissionCache} per request object (see {@link currentRequestScope}). */
   private requestCaches = new WeakMap<object, PermissionCache>();
 
-  /** Opt-in cross-request store read cache (undefined unless `cache` is enabled). */
+  /** Cross-request store read cache (enabled by default; `cache: false` disables it). */
   #storeCache: SharedStoreCache | undefined;
 
   /** Stable reference so {@link PermissionCache.matcher} memoizes across checks. */
@@ -661,9 +661,9 @@ export class AuthzService {
   }
 
   /**
-   * Clear the opt-in cross-request store cache for the active store (every service reading
-   * from that store). A no-op when the cache is disabled. Provisioning actions clear it
-   * automatically after each mapped action.
+   * Clear the cross-request store cache for the active store (every service reading from
+   * that store). A no-op when the cache is disabled. Built-in store mutations and
+   * provisioning actions clear it automatically; call this after writes to a custom store.
    */
   clearCache(): void {
     clearSharedStoreCaches(this.#store);

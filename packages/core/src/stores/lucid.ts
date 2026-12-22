@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { linkSharedCacheScope, notifyStoreMutation } from '../shared_cache.js';
 import {
   compareSubjectRoleAssignments,
   normalizeRoleSource,
@@ -161,6 +162,8 @@ export class LucidPermissionStore implements PermissionStore {
     scoped.scopedClient = client;
     // Inherit the parent's already-settled/settling schema state; never re-run.
     scoped.schemaReady = this.schemaReady;
+    // 2.x: mutations through the view (e.g. a host transaction) clear the parent's caches too.
+    linkSharedCacheScope(scoped, this);
     return scoped;
   }
 
@@ -320,6 +323,7 @@ export class LucidPermissionStore implements PermissionStore {
       [id, name, now, now],
       opts,
     );
+    notifyStoreMutation(this);
     return (await this.findRoleId(name, opts)) ?? id;
   }
 
@@ -338,6 +342,7 @@ export class LucidPermissionStore implements PermissionStore {
       [id, name, now, now],
       opts,
     );
+    notifyStoreMutation(this);
     return (await this.findPermissionId(name, opts)) ?? id;
   }
 
@@ -352,6 +357,7 @@ export class LucidPermissionStore implements PermissionStore {
     if ((await this.rolePermissionIds(roleId, opts)).has(permissionId)) return;
     await this.insertGrant(roleId, permissionId, opts);
     await this.touchRole(roleId, opts);
+    notifyStoreMutation(this);
   }
 
   /** The permission ids granted to a role. */
@@ -401,6 +407,7 @@ export class LucidPermissionStore implements PermissionStore {
       opts,
     );
     await this.touchRole(roleId, opts);
+    notifyStoreMutation(this);
   }
 
   async assignRole(
@@ -412,6 +419,7 @@ export class LucidPermissionStore implements PermissionStore {
     const source = normalizeRoleSource(scope?.source);
     const roleId = await this.createRole(roleName, opts);
     await this.insertAssignment(user, roleId, normalizeTenant(scope), source, opts);
+    notifyStoreMutation(this);
   }
 
   private async insertAssignment(
@@ -448,6 +456,7 @@ export class LucidPermissionStore implements PermissionStore {
     const bindings = [user.type, this.subjectId(user.id), roleId, tenantId];
     if (source === undefined) await this.run(sql, bindings, opts);
     else await this.run(`${sql} AND source = ?`, [...bindings, source], opts);
+    notifyStoreMutation(this);
   }
 
   /**
@@ -473,6 +482,7 @@ export class LucidPermissionStore implements PermissionStore {
     await this.atomically(opts, (tx) =>
       this.replaceAssignments(user, roleNames, tenantId, source, tx),
     );
+    notifyStoreMutation(this);
   }
 
   /**
@@ -547,7 +557,7 @@ export class LucidPermissionStore implements PermissionStore {
 
   async deleteRole(name: string, opts?: StoreOptions): Promise<boolean> {
     await this.ready(opts);
-    return this.atomically(opts, async (tx) => {
+    const deleted = await this.atomically(opts, async (tx) => {
       const roleId = await this.findRoleId(name, tx);
       if (!roleId) return false;
       // Child rows first so the delete is safe under a dialect that enforces FKs.
@@ -556,6 +566,8 @@ export class LucidPermissionStore implements PermissionStore {
       await this.run(`DELETE FROM ${this.q.roles} WHERE id = ?`, [roleId], tx);
       return true;
     });
+    if (deleted) notifyStoreMutation(this);
+    return deleted;
   }
 
   async syncRolePermissions(
@@ -588,6 +600,7 @@ export class LucidPermissionStore implements PermissionStore {
       for (const permissionId of added) await this.insertGrant(roleId, permissionId, tx);
       if (removed.length > 0 || added.length > 0) await this.touchRole(roleId, tx);
     });
+    notifyStoreMutation(this);
   }
 
   async listRoleAssignments(
@@ -656,6 +669,7 @@ export class LucidPermissionStore implements PermissionStore {
         tx,
       );
     });
+    notifyStoreMutation(this);
   }
 
   async giveSubjectPermission(
@@ -673,6 +687,7 @@ export class LucidPermissionStore implements PermissionStore {
       [user.type, this.subjectId(user.id), permissionId, this.now()],
       opts,
     );
+    notifyStoreMutation(this);
   }
 
   async revokeSubjectPermission(
@@ -688,6 +703,7 @@ export class LucidPermissionStore implements PermissionStore {
       [user.type, this.subjectId(user.id), permissionId],
       opts,
     );
+    notifyStoreMutation(this);
   }
 
   /**

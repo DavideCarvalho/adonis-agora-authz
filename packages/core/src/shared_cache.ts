@@ -1,7 +1,7 @@
 import type { PermissionStore } from './store.js';
 import type { SubjectRef, TenantScope } from './subject_ref.js';
 
-/** Tunables for the opt-in cross-request store cache. */
+/** Tunables for the cross-request store cache. */
 export interface AuthzCacheOptions {
   /**
    * How long a cached store read (roles or permissions) stays fresh, in
@@ -15,7 +15,10 @@ export interface AuthzCacheOptions {
   maxEntries?: number;
 }
 
-/** `true` uses the defaults; an object tunes TTL / size; `false`/unset disables. */
+/**
+ * 2.x: enabled by default (`true`/unset uses the defaults); an object tunes TTL / size;
+ * `false` disables the cross-request store cache.
+ */
 export type AuthzCacheConfig = boolean | AuthzCacheOptions;
 
 export const DEFAULT_AUTHZ_CACHE_TTL_MS = 30_000;
@@ -28,12 +31,12 @@ export const DEFAULT_AUTHZ_CACHE_MAX_ENTRIES = 10_000;
 const key = (user: SubjectRef, scope?: TenantScope): string =>
   JSON.stringify([user.type, user.id, scope?.tenantId ?? '']);
 
-/** Validate + normalize the `cache` option into concrete bounds. */
+/** Validate + normalize the `cache` option into concrete bounds (default: enabled). */
 export function normalizeCacheConfig(
   cache: AuthzCacheConfig | undefined,
 ): { ttl: number; maxEntries: number } | undefined {
-  if (cache === undefined || cache === false) return undefined;
-  const options = cache === true ? {} : cache;
+  if (cache === false) return undefined;
+  const options = cache === undefined || cache === true ? {} : cache;
   const ttl = options.ttl ?? DEFAULT_AUTHZ_CACHE_TTL_MS;
   const maxEntries = options.maxEntries ?? DEFAULT_AUTHZ_CACHE_MAX_ENTRIES;
   if (typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl <= 0) {
@@ -53,6 +56,26 @@ interface CacheEntry {
 
 /** All live caches grouped by the store they read, for invalidation. */
 const cachesByStore = new WeakMap<PermissionStore, Set<SharedStoreCache>>();
+
+/**
+ * Stores that share an invalidation scope (e.g. a Lucid `withClient` view and its parent)
+ * resolve to the same WeakMap key, so a mutation through either clears every cache.
+ */
+const sharedScopes = new WeakMap<PermissionStore, PermissionStore>();
+
+function scopeOf(store: PermissionStore): PermissionStore {
+  return sharedScopes.get(store) ?? store;
+}
+
+/** 2.x: make `target` (a view/derived store) share `source`'s cache invalidation scope. */
+export function linkSharedCacheScope(target: PermissionStore, source: PermissionStore): void {
+  sharedScopes.set(target, scopeOf(source));
+}
+
+/** 2.x: called by built-in stores after any mutation so default-on caches never serve stale reads. */
+export function notifyStoreMutation(store: PermissionStore): void {
+  clearSharedStoreCaches(store);
+}
 
 /**
  * Opt-in cross-request cache for the two hot STORE reads only:
@@ -76,10 +99,11 @@ export class SharedStoreCache {
     private readonly maxEntries: number,
     private readonly now: () => number = Date.now,
   ) {
-    let set = cachesByStore.get(store);
+    const scope = scopeOf(store);
+    let set = cachesByStore.get(scope);
     if (!set) {
       set = new Set();
-      cachesByStore.set(store, set);
+      cachesByStore.set(scope, set);
     }
     set.add(this);
   }
@@ -101,10 +125,11 @@ export class SharedStoreCache {
   /** Stop receiving invalidations (used when the service rebuilds/reloads its cache). */
   dispose(): void {
     this.clear();
-    const set = cachesByStore.get(this.store);
+    const scope = scopeOf(this.store);
+    const set = cachesByStore.get(scope);
     if (!set) return;
     set.delete(this);
-    if (set.size === 0) cachesByStore.delete(this.store);
+    if (set.size === 0) cachesByStore.delete(scope);
   }
 
   private read(
@@ -148,7 +173,7 @@ export class SharedStoreCache {
 
 /** Clear every live shared cache reading from `store` (all services using it). */
 export function clearSharedStoreCaches(store: PermissionStore): void {
-  const set = cachesByStore.get(store);
+  const set = cachesByStore.get(scopeOf(store));
   if (!set) return;
   for (const cache of set) cache.clear();
 }

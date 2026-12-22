@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AGORA_CONTEXT_ACCESSOR } from '../src/agora/context.js';
 import { AuthzService } from '../src/authz_service.js';
+import { linkSharedCacheScope } from '../src/shared_cache.js';
 import { MemoryPermissionStore } from '../src/stores/memory.js';
 
 type GlobalSlots = Record<symbol, unknown>;
@@ -35,9 +36,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('opt-in cross-request store cache', () => {
-  it('default (off) still reads the store per request; cache: true reads once across requests', async () => {
-    const off = await setup();
+describe('cross-request store cache (default on in 2.x)', () => {
+  it('default (on) reads once across requests; cache: false still reads the store per request', async () => {
+    const off = await setup({ cache: false });
     for (let r = 0; r < 5; r++) {
       enterRequest();
       expect(await off.service.can({ id: '1' }, 'posts.edit')).toBe(true);
@@ -46,13 +47,39 @@ describe('opt-in cross-request store cache', () => {
     expect(off.reads.permissions).toHaveBeenCalledTimes(5);
     leaveRequest();
 
-    const on = await setup({ cache: true });
+    const on = await setup();
     for (let r = 0; r < 50; r++) {
       enterRequest();
       expect(await on.service.can({ id: '1' }, 'posts.edit')).toBe(true);
     }
     expect(on.reads.roles).toHaveBeenCalledTimes(1);
     expect(on.reads.permissions).toHaveBeenCalledTimes(1);
+  });
+
+  it('auto-invalidates when the Memory store mutates (no clearCache call needed)', async () => {
+    const { store, service, reads } = await setup();
+    const user = { id: '2' };
+    expect(await service.can(user, 'posts.edit')).toBe(false);
+    await store.assignRole({ type: 'user', id: '2' }, 'editor');
+    expect(await service.can(user, 'posts.edit')).toBe(true);
+    await store.revokePermissionFromRole('editor', 'posts.*');
+    expect(await service.can(user, 'posts.edit')).toBe(false);
+    expect(reads.roles).toHaveBeenCalledTimes(3);
+  });
+
+  it('a linked view (e.g. withClient) shares the invalidation scope with its parent', async () => {
+    const base = await setup();
+    const view = Object.create(base.store) as MemoryPermissionStore;
+    linkSharedCacheScope(view, base.store);
+    const viewService = new AuthzService({ store: view });
+    const user = { id: '2' };
+    expect(await viewService.can(user, 'posts.edit')).toBe(false);
+    // Mutation through the parent clears the view service's cache.
+    await base.store.assignRole({ type: 'user', id: '2' }, 'editor');
+    expect(await viewService.can(user, 'posts.edit')).toBe(true);
+    // Mutation through the view also clears it.
+    await view.revokePermissionFromRole('editor', 'posts.*');
+    expect(await viewService.can(user, 'posts.edit')).toBe(false);
   });
 
   it('outside a request (no request cache) still dedupes store reads when enabled', async () => {
@@ -101,11 +128,15 @@ describe('opt-in cross-request store cache', () => {
     expect(reads.roles).toHaveBeenCalledTimes(1);
   });
 
-  it('expires entries after ttl and sees a direct store write', async () => {
-    const { store, service } = await setup({ cache: { ttl: 10 } });
+  it('expires entries after ttl for stores that do not emit invalidation', async () => {
+    const base = new MemoryPermissionStore();
+    await base.givePermissionToRole('editor', 'posts.*');
+    // A wrapper store (like a custom store) whose mutations are not auto-notified.
+    const store = Object.create(base) as MemoryPermissionStore;
+    const service = new AuthzService({ store, cache: { ttl: 10 } });
     const user = { id: '2' };
     expect(await service.can(user, 'posts.edit')).toBe(false);
-    await store.assignRole({ type: 'user', id: '2' }, 'editor');
+    await base.assignRole({ type: 'user', id: '2' }, 'editor');
     // Still inside the TTL: stale snapshot.
     expect(await service.can(user, 'posts.edit')).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 25));

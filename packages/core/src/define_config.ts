@@ -14,10 +14,11 @@ export interface AuthzConfig {
   /** Named stores, built with the `stores` factory (drivers-in-core). */
   stores?: Record<string, StoreProvider>;
   /**
-   * Opt-in cross-request cache for STORE reads (roles/permissions per subject+tenant).
-   * Default off. `true` → 30 s TTL, 10 000 entries; object tunes `ttl` (ms) and
-   * `maxEntries`. Context roles and `resolveRoles` stay per-request; provisioning
-   * clears the cache after every mapped action, and `authz.clearCache()` clears it manually.
+   * Cross-request cache for STORE reads (roles/permissions per subject+tenant).
+   * 2.x: enabled by default (30 s TTL, 10 000 entries); `false` disables it; an object
+   * tunes `ttl` (ms) and `maxEntries`. Context roles and `resolveRoles` stay per-request.
+   * Built-in Memory/Lucid store mutations and provisioning clear the cache automatically;
+   * `authz.clearCache()` clears it manually (custom stores after direct writes).
    */
   cache?: AuthzCacheConfig;
   /** Optional super-admin hook: `true` allows, `false` denies, nullish falls through. */

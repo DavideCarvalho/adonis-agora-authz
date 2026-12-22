@@ -8,8 +8,8 @@
  *
  * Deterministic numbers: SQL statements counted from the Lucid/Knex `query`
  * event (every rawQuery is one statement). Wall clock: interleaved 3-way
- * (baseline default, branch default, branch opt-in cross-request cache) with
- * >= 5 rounds, median [min-max] of requests/sec and SQL statements/request.
+ * (baseline default, branch default, branch explicit cache:{ttl,maxEntries})
+ * with >= 5 rounds, median [min-max] of requests/sec and SQL statements/request.
  */
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -233,6 +233,22 @@ async function measureCounts(root, db, tables, cacheOption) {
     };
   }
 
+  // Store mutation through the built-in store: a cached service must not serve stale reads.
+  {
+    const service = makeService(rootMod, store, cacheOption);
+    const target = { type: 'user', id: '10' }; // viewer in setupData
+    const permission = `posts.mutated.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
+    const before = await service.can(target, permission); // warms a negative entry
+    await store.givePermissionToRole('viewer', permission); // built-in store mutation
+    counter.reset();
+    const allowed = await service.can(target, permission);
+    results['after store mutation: can() sees new grant'] = {
+      allowedBefore: before,
+      allowedAfter: allowed,
+      queriesAfterMutation: counter.value,
+    };
+  }
+
   return results;
 }
 
@@ -281,7 +297,7 @@ async function runWallCompare(rootA, rootB, db, tables, rounds, requests) {
     { name: 'baseline default', mod: modA, service: makeService(modA, store, undefined) },
     { name: 'branch default', mod: modB, service: makeService(modB, store, undefined) },
     {
-      name: 'branch opt-in cache',
+      name: 'branch explicit cache',
       mod: modB,
       service: makeService(modB, store, { ttl: 30000, maxEntries: 10000 }),
     },
@@ -328,7 +344,10 @@ async function main() {
         output.counts.push({
           root,
           default: await measureCounts(root, db, tables, undefined),
-          'opt-in cache': await measureCounts(root, db, tables, { ttl: 30000, maxEntries: 10000 }),
+          'explicit cache': await measureCounts(root, db, tables, {
+            ttl: 30000,
+            maxEntries: 10000,
+          }),
         });
       }
     }

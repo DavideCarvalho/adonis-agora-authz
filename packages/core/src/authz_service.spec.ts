@@ -249,12 +249,12 @@ describe('AuthzService caching (issue #75)', () => {
     expect(counts.perms).toBe(1);
   });
 
-  it('without a cache every check re-reads (the N+1 the cache exists to kill)', async () => {
+  it('with cache: false every check re-reads (the N+1 the cache exists to kill)', async () => {
     const store = new MemoryPermissionStore();
     await store.givePermissionToRole('editor', 'posts.edit');
     await store.assignRole({ type: 'user', id: '1' }, 'editor');
     const { spy, counts } = countingStore(store);
-    const service = new AuthzService({ store: spy });
+    const service = new AuthzService({ store: spy, cache: false });
     const user = new User('1');
 
     expect(await service.can(user, 'posts.edit')).toBe(true);
