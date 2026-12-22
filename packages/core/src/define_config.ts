@@ -3,6 +3,7 @@ import type { SuperAdminHook, TenantResolver } from './authz_service.js';
 import type { DecisionProvider } from './decision_provider.js';
 import type { AuthzDevToolsOptions } from './dev_tools/tools.js';
 import type { ScopeRegistry } from './scope_core.js';
+import type { AuthzCacheConfig } from './shared_cache.js';
 import { describeStackUse, lucidUse, type StackUse } from './stack.js';
 import { type StoreProvider, storeConnectionOf, stores } from './stores/factory.js';
 import type { ResolveSubjectRef, SubjectRef, SubjectRefInput, TenantScope } from './subject_ref.js';
@@ -12,6 +13,14 @@ export interface AuthzConfig {
   default?: string;
   /** Named stores, built with the `stores` factory (drivers-in-core). */
   stores?: Record<string, StoreProvider>;
+  /**
+   * Opt-in cross-request cache for STORE reads (roles/permissions per subject+tenant).
+   * Default off. `true` → 30 s TTL, 10 000 entries; object tunes `ttl` (ms) and
+   * `maxEntries`. Context roles and `resolveRoles` stay per-request; built-in store
+   * mutations and provisioning clear the cache automatically, and `authz.clearCache()`
+   * clears it manually (custom stores after direct writes).
+   */
+  cache?: AuthzCacheConfig;
   /** Optional super-admin hook: `true` allows, `false` denies, nullish falls through. */
   superAdmin?: SuperAdminHook;
   /** Map a host user object to a polymorphic user reference. */

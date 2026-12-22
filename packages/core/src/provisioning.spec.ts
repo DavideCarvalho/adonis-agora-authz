@@ -74,6 +74,47 @@ describe('feature A — event-driven provisioning', () => {
     provisioning.stop();
   });
 
+  it('clears the cross-request store cache after a mapped action (success and error)', async () => {
+    const store = new MemoryPermissionStore();
+    const emit = await emitter();
+    const { AuthzService } = await import('./authz_service.js');
+    const service = new AuthzService({ store, cache: true });
+    const user = { id: '1' };
+
+    const provisioning = await defineAuthzProvisioning({
+      store,
+      on: {
+        'member.added': async (_ev, s) => {
+          await s.givePermissionToRole('editor', 'posts.edit');
+          await s.assignRole({ type: 'user', id: '1' }, 'editor');
+        },
+      },
+    });
+
+    // Warm the shared cache with a negative answer, then provision a grant.
+    expect(await service.can(user, 'posts.edit')).toBe(false);
+    await emit('authkit:member.added', { metadata: {} });
+    expect(await service.can(user, 'posts.edit')).toBe(true);
+
+    // A throwing action still invalidates what it may have mutated before failing.
+    const other = { id: '2' };
+    const failing = await defineAuthzProvisioning({
+      store,
+      on: {
+        'member.removed': async (_ev, s) => {
+          await s.givePermissionToRole('editor', 'posts.delete');
+          await s.assignRole({ type: 'user', id: '2' }, 'editor');
+          throw new Error('partial write');
+        },
+      },
+    });
+    expect(await service.can(other, 'posts.delete')).toBe(false);
+    await emit('authkit:member.removed', { metadata: {} });
+    expect(await service.can(other, 'posts.delete')).toBe(true);
+    failing.stop();
+    provisioning.stop();
+  });
+
   it('stop() unsubscribes handlers', async () => {
     const store = new MemoryPermissionStore();
     const emit = await emitter();

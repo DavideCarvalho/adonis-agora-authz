@@ -15,6 +15,7 @@ import { registerAuthzDevTools } from '../src/dev_tools/tools.js';
 import { registerDoctorChecks } from '../src/doctor/agora_doctor.js';
 import { authzDoctorChecks } from '../src/doctor/checks.js';
 import { ScopeRegistry } from '../src/scope_core.js';
+import { normalizeCacheConfig } from '../src/shared_cache.js';
 import type { PermissionStore } from '../src/store.js';
 import { assertStoreSchema, sameStoreProvider, storeSchemaOf } from '../src/stores/factory.js';
 
@@ -57,6 +58,7 @@ export default class AuthzProvider {
     const resolved = await configProvider.resolve<AuthzConfig>(this.app, raw);
     const config = defineConfig((resolved ?? raw ?? {}) as AuthzConfig);
     activeStoreEntry(config);
+    normalizeCacheConfig(config.cache);
     return config;
   }
 
@@ -70,6 +72,7 @@ export default class AuthzProvider {
 
   #buildOptions(config: AuthzConfig, store: PermissionStore): AuthzServiceOptions {
     const {
+      cache,
       superAdmin,
       resolveSubjectRef,
       tenant,
@@ -96,6 +99,7 @@ export default class AuthzProvider {
 
     return {
       store,
+      ...(cache !== undefined ? { cache } : {}),
       ...(superAdmin !== undefined ? { superAdmin } : {}),
       ...(resolveSubjectRef !== undefined ? { resolveSubjectRef } : {}),
       ...(tenant !== undefined ? { tenant } : {}),
