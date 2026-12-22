@@ -68,8 +68,8 @@ export { authzRolesRelation } from './lucid_relation.js';
 export type { RequireRoleOptions } from './middleware.js';
 // Route middleware (default export; registrar como named middleware `@adonis-agora/authz/middleware`).
 export { default as AuthzRoleMiddleware } from './middleware.js';
-// Per-request cache.
-export { PermissionCache } from './permission_cache.js';
+// Per-request cache + opt-in cross-request store cache options.
+export { PermissionCache, type PermissionCacheReads } from './permission_cache.js';
 // Wildcard matcher (the core of the port).
 export {
   CompiledPermissions,
@@ -103,6 +103,7 @@ export {
   where,
   whereIn,
 } from './scope_core.js';
+export type { AuthzCacheConfig, AuthzCacheOptions } from './shared_cache.js';
 // Store contract & implementations.
 export type {
   PermissionRecord,

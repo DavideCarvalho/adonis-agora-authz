@@ -26,6 +26,12 @@ const key = (user: SubjectRef, scope?: TenantScope): string =>
  * ∪ app resolver ∪ store). A cache built with just a store falls back to
  * `store.getRolesForSubject`, so a standalone cache still memoizes the store read.
  */
+/** Optional shared read seams (used by the service's opt-in cross-request store cache). */
+export interface PermissionCacheReads {
+  roles?: (user: SubjectRef, scope?: TenantScope) => Promise<string[]>;
+  permissions?: (user: SubjectRef, scope?: TenantScope) => Promise<string[]>;
+}
+
 export class PermissionCache {
   private cache = new Map<string, Promise<CompiledPermissions>>();
   private roleCache = new Map<string, Promise<string[]>>();
@@ -37,6 +43,7 @@ export class PermissionCache {
   constructor(
     private readonly store: PermissionStore,
     private readonly resolveRoles?: (user: SubjectRef, scope?: TenantScope) => Promise<string[]>,
+    private readonly reads?: PermissionCacheReads,
   ) {}
 
   /** The user's effective roles, memoized — the same union the service computes. */
@@ -46,7 +53,9 @@ export class PermissionCache {
     if (!pending) {
       pending = this.resolveRoles
         ? this.resolveRoles(user, scope)
-        : this.store.getRolesForSubject(user, scope);
+        : this.reads?.roles
+          ? this.reads.roles(user, scope)
+          : this.store.getRolesForSubject(user, scope);
       this.roleCache.set(k, pending);
       pending.catch(() => this.roleCache.delete(k));
     }
@@ -62,9 +71,10 @@ export class PermissionCache {
     const k = key(user, scope);
     let pending = this.cache.get(k);
     if (!pending) {
-      pending = this.store
-        .getPermissionsForSubject(user, scope)
-        .then((perms) => new CompiledPermissions(perms));
+      const load = this.reads?.permissions
+        ? this.reads.permissions(user, scope)
+        : this.store.getPermissionsForSubject(user, scope);
+      pending = load.then((perms) => new CompiledPermissions(perms));
       this.cache.set(k, pending);
       pending.catch(() => this.cache.delete(k));
     }

@@ -30,6 +30,12 @@ import {
   scopeAll,
   scopeNone,
 } from './scope_core.js';
+import {
+  type AuthzCacheConfig,
+  clearSharedStoreCaches,
+  normalizeCacheConfig,
+  SharedStoreCache,
+} from './shared_cache.js';
 import type { PermissionStore } from './store.js';
 import {
   defaultResolveSubjectRef,
@@ -132,6 +138,16 @@ export type TenantResolver = () => string | undefined | TenantScope | undefined;
 
 export interface AuthzServiceOptions {
   store: PermissionStore;
+  /**
+   * Opt-in cross-request cache for the hot STORE reads only (`getRolesForSubject` /
+   * `getPermissionsForSubject`), keyed by (subject, tenant). `false`/unset (default) keeps
+   * the existing behavior: every request reads the store once per (subject, tenant).
+   * `true` uses the defaults (30 s TTL, 10 000 entries); an object tunes `ttl` (ms) and
+   * `maxEntries` (LRU). Context/token roles and `resolveRoles` are never cached across
+   * requests. Invalidate with {@link AuthzService.clearCache} after direct store writes
+   * (provisioning does it automatically), or let the TTL expire.
+   */
+  cache?: AuthzCacheConfig;
   superAdmin?: SuperAdminHook;
   resolveSubjectRef?: ResolveSubjectRef;
   tenant?: TenantResolver;
@@ -316,6 +332,9 @@ export class AuthzService {
   /** One {@link PermissionCache} per request object (see {@link currentRequestScope}). */
   private requestCaches = new WeakMap<object, PermissionCache>();
 
+  /** Opt-in cross-request store read cache (undefined unless `cache` is enabled). */
+  #storeCache: SharedStoreCache | undefined;
+
   /** Stable reference so {@link PermissionCache.matcher} memoizes across checks. */
   private readonly grantsForRoles = (roles: readonly string[]): string[] =>
     this.rolePermissionGrants(roles);
@@ -328,6 +347,8 @@ export class AuthzService {
   }
 
   #applyState(options: AuthzServiceOptions) {
+    // Validate before mutating anything, so a bad config on reload keeps the old state.
+    const cacheConfig = normalizeCacheConfig(options.cache);
     this.#store = options.store;
     this.superAdmin = options.superAdmin;
     this.resolveSubjectRef = options.resolveSubjectRef ?? defaultResolveSubjectRef;
@@ -342,6 +363,10 @@ export class AuthzService {
     this.#scopes = options.scopes ?? new ScopeRegistry();
     this.#decisionProvider = options.decisionProvider;
     this.tenancyOption = options.tenancy;
+    this.#storeCache?.dispose();
+    this.#storeCache = cacheConfig
+      ? new SharedStoreCache(this.#store, cacheConfig.ttl, cacheConfig.maxEntries)
+      : undefined;
   }
 
   /**
@@ -386,8 +411,8 @@ export class AuthzService {
     const config = await hooks.resolve(nextConfig);
     const next = await hooks.build(config, { config: this.#config, store: this.#store });
     // Atomic, synchronous swap: everything is built and validated before this line.
-    this.#config = next.config;
     this.#applyState(next.options);
+    this.#config = next.config;
     this.requestCaches = new WeakMap();
     hooks.applied?.(this.#config);
     return this.#config;
@@ -524,8 +549,22 @@ export class AuthzService {
     const contextRoles = globalRolesForSubject(ref);
     const tenantRoles = this.tenantRolesForRef(ref, tenant);
     const appRoles = this.resolveRolesFn ? await this.resolveRolesFn(ref, tenant) : [];
-    const storeRoles = await this.store.getRolesForSubject(ref, tenant);
+    const storeRoles = await this.storeRoles(ref, tenant);
     return [...new Set([...contextRoles, ...tenantRoles, ...appRoles, ...storeRoles])];
+  }
+
+  /** Store role read, through the opt-in cross-request cache when enabled. */
+  private storeRoles(ref: SubjectRef, tenant?: TenantScope): Promise<string[]> {
+    return this.#storeCache
+      ? this.#storeCache.getRoles(ref, tenant)
+      : this.store.getRolesForSubject(ref, tenant);
+  }
+
+  /** Store permission read, through the opt-in cross-request cache when enabled. */
+  private storePermissions(ref: SubjectRef, tenant?: TenantScope): Promise<string[]> {
+    return this.#storeCache
+      ? this.#storeCache.getPermissions(ref, tenant)
+      : this.store.getPermissionsForSubject(ref, tenant);
   }
 
   /**
@@ -574,7 +613,7 @@ export class AuthzService {
     const cache = options.cache ?? this.requestCache();
     const granted = cache
       ? [...(await cache.getPermissions(ref, tenant))]
-      : await this.store.getPermissionsForSubject(ref, tenant);
+      : await this.storePermissions(ref, tenant);
     const roles = cache
       ? await cache.getRoles(ref, tenant)
       : await this.effectiveRolesForRef(ref, tenant);
@@ -606,7 +645,28 @@ export class AuthzService {
    * `can()`/`hasRole()` calls the request makes.
    */
   createCache(): PermissionCache {
-    return new PermissionCache(this.store, (ref, tenant) => this.effectiveRolesForRef(ref, tenant));
+    const storeCache = this.#storeCache;
+    const reads = storeCache
+      ? {
+          roles: (ref: SubjectRef, tenant?: TenantScope) => storeCache.getRoles(ref, tenant),
+          permissions: (ref: SubjectRef, tenant?: TenantScope) =>
+            storeCache.getPermissions(ref, tenant),
+        }
+      : undefined;
+    return new PermissionCache(
+      this.store,
+      (ref, tenant) => this.effectiveRolesForRef(ref, tenant),
+      reads,
+    );
+  }
+
+  /**
+   * Clear the opt-in cross-request store cache for the active store (every service reading
+   * from that store). A no-op when the cache is disabled. Provisioning actions clear it
+   * automatically after each mapped action.
+   */
+  clearCache(): void {
+    clearSharedStoreCaches(this.#store);
   }
 
   /**
@@ -804,7 +864,7 @@ export class AuthzService {
       grants = compiled.granted;
     } else {
       const roles = await this.effectiveRolesForRef(ref, scope);
-      const granted = await this.store.getPermissionsForSubject(ref, scope);
+      const granted = await this.storePermissions(ref, scope);
       const fromRoles = this.rolePermissionGrants(roles);
       allowed =
         permissionSatisfied(granted, permission) || permissionSatisfied(fromRoles, permission);
@@ -896,7 +956,7 @@ export class AuthzService {
     const cache = options.cache ?? this.requestCache();
     const granted = cache
       ? await cache.getPermissions(ref, tenant)
-      : await this.store.getPermissionsForSubject(ref, tenant);
+      : await this.storePermissions(ref, tenant);
     const effective = cache
       ? await cache.getRoles(ref, tenant)
       : await this.effectiveRolesForRef(ref, tenant);
@@ -995,7 +1055,7 @@ export class AuthzService {
   ): Promise<{ context: string[]; tenant: string[]; app: string[]; store: string[] }> {
     const [app, store] = await Promise.all([
       this.resolveRolesFn ? this.resolveRolesFn(ref, tenant) : [],
-      this.store.getRolesForSubject(ref, tenant),
+      this.storeRoles(ref, tenant),
     ]);
     return {
       context: globalRolesForSubject(ref),
@@ -1056,7 +1116,7 @@ export class AuthzService {
       );
       if (matched.length > 0) grantingRoles.push({ role, matched: [...new Set(matched)] });
     }
-    const granted = await this.store.getPermissionsForSubject(ref, tenant);
+    const granted = await this.storePermissions(ref, tenant);
     const viaRoles = new Set(grantingRoles.flatMap((g) => g.matched));
     const directGrants = granted.filter(
       (p) => this.grantCovers(ref, p, permission) && !viaRoles.has(p),

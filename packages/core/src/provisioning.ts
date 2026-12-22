@@ -9,6 +9,7 @@
  */
 
 import { type DiagnosticEvent, resolveOnDiagnostic } from './agora/diagnostics.js';
+import { clearSharedStoreCaches } from './shared_cache.js';
 import type { PermissionStore } from './store.js';
 
 /** An action run when a mapped authkit event fires. Best-effort; may be async. */
@@ -71,6 +72,9 @@ export async function defineAuthzProvisioning(
         } catch {
           /* never throw out of provisioning */
         }
+      } finally {
+        // Any mapped action may have mutated roles/permissions: drop cached store reads.
+        clearSharedStoreCaches(config.store);
       }
     };
     const dispose = onDiagnostic('authkit', eventType, handler);
