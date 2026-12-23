@@ -222,8 +222,8 @@ importers:
   packages/core:
     devDependencies:
       '@adonis-agora/authkit-client':
-        specifier: 1.1.2
-        version: 1.1.2(ea39fec91b3e0a768cb160f5a15022c3)
+        specifier: 1.2.0
+        version: 1.2.0(ea39fec91b3e0a768cb160f5a15022c3)
       '@adonis-agora/diagnostics':
         specifier: 1.0.2
         version: 1.0.2(@adonisjs/core@7.7.2(@adonisjs/assembler@8.6.2(typescript@7.1.2))(@vinejs/vine@4.4.0)(supports-color@10.2.2)(youch@4.1.1))
@@ -329,8 +329,8 @@ importers:
 
 packages:
 
-  '@adonis-agora/authkit-client@1.1.2':
-    resolution: {integrity: sha512-Tmb0bKps7gjx3KTUzXbvEgqTTwnvWbFGaYzzwqS6GNATJBQAfYBHtkHI7DEkzxzU5jHL8vkvw+TbWJ/ElJwrZQ==}
+  '@adonis-agora/authkit-client@1.2.0':
+    resolution: {integrity: sha512-Ad828KTMieRee8evHnVZM/6hxtZH1+PGrsMolbufdmWL3qfLfFMyB6CjVZd98GXE8Nx1y+7sacLHFUqryCIWBg==}
     engines: {node: '>=24'}
     peerDependencies:
       '@adonis-agora/resilience': '>=0.1.0 <2.0.0'
@@ -3351,7 +3351,7 @@ packages:
 
 snapshots:
 
-  '@adonis-agora/authkit-client@1.1.2(ea39fec91b3e0a768cb160f5a15022c3)':
+  '@adonis-agora/authkit-client@1.2.0(ea39fec91b3e0a768cb160f5a15022c3)':
     dependencies:
       '@adonis-agora/authkit-core': 1.0.2
       '@adonisjs/auth': 10.1.1(@adonisjs/assembler@8.6.2(typescript@7.1.2))(@adonisjs/core@7.7.2(@adonisjs/assembler@8.6.2(typescript@7.1.2))(@vinejs/vine@4.4.0)(supports-color@10.2.2)(youch@4.1.1))(@adonisjs/lucid@22.5.1(@adonisjs/assembler@8.6.2(typescript@7.1.2))(@adonisjs/core@7.7.2(@adonisjs/assembler@8.6.2(typescript@7.1.2))(@vinejs/vine@4.4.0)(supports-color@10.2.2)(youch@4.1.1))(@vinejs/vine@4.4.0)(better-sqlite3@13.2.0)(luxon@3.7.2)(mysql2@3.24.6(@types/node@26.6.12))(pg@8.23.1)(supports-color@10.2.2))(@adonisjs/session@8.4.0(@adonisjs/assembler@8.6.2(typescript@7.1.2))(@adonisjs/core@7.7.2(@adonisjs/assembler@8.6.2(typescript@7.1.2))(@vinejs/vine@4.4.0)(supports-color@10.2.2)(youch@4.1.1))(@adonisjs/lucid@22.5.1(@adonisjs/assembler@8.6.2(typescript@7.1.2))(@adonisjs/core@7.7.2(@adonisjs/assembler@8.6.2(typescript@7.1.2))(@vinejs/vine@4.4.0)(supports-color@10.2.2)(youch@4.1.1))(@vinejs/vine@4.4.0)(better-sqlite3@13.2.0)(luxon@3.7.2)(mysql2@3.24.6(@types/node@26.6.12))(pg@8.23.1)(supports-color@10.2.2)))
