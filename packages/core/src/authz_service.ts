@@ -76,11 +76,7 @@ export type SuperAdminHook = (
  * - `no-grant` — a known user without a matching grant.
  */
 export type AuthzDecisionReason =
-  | 'super-admin'
-  | 'decision-provider'
-  | 'permission'
-  | 'anonymous'
-  | 'no-grant';
+  'super-admin' | 'decision-provider' | 'permission' | 'anonymous' | 'no-grant';
 
 /** The outcome of {@link AuthzService.check}: the verdict, its reason and an optional message. */
 export interface AuthzDecision {
