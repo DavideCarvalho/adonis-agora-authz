@@ -10,11 +10,7 @@ export interface SubjectRef {
 
 /** Accepted shapes a host may hand us when identifying a user. */
 export type SubjectRefInput =
-  | SubjectRef
-  | { type?: string; id: string | number }
-  | { id: string | number }
-  | string
-  | number;
+  SubjectRef | { type?: string; id: string | number } | { id: string | number } | string | number;
 
 /** A function that maps an arbitrary user object to a {@link SubjectRef}. */
 export type ResolveSubjectRef = (user: unknown) => SubjectRefInput | undefined;

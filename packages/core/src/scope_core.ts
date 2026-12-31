@@ -62,16 +62,7 @@ export type ScopeNode = ScopeCondition | ScopeGroup;
 
 /** Comparison operators a {@link ScopeCondition} may use. ORM-neutral; the adapter maps them. */
 export type ScopeOperator =
-  | 'eq'
-  | 'ne'
-  | 'gt'
-  | 'gte'
-  | 'lt'
-  | 'lte'
-  | 'in'
-  | 'nin'
-  | 'isNull'
-  | 'isNotNull';
+  'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'nin' | 'isNull' | 'isNotNull';
 
 /**
  * A leaf condition: `field <op> value`. `field` names a COLUMN on the scoped model

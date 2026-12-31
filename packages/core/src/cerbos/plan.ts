@@ -10,9 +10,7 @@ import {
 
 /** A Cerbos query-plan operand (structural mirror of `@cerbos/core`'s `PlanExpressionOperand`). */
 export type CerbosPlanOperand =
-  | { operator: string; operands: CerbosPlanOperand[] }
-  | { value: unknown }
-  | { name: string };
+  { operator: string; operands: CerbosPlanOperand[] } | { value: unknown } | { name: string };
 
 /** A Cerbos `PlanResources` response (structural: `kind` + optional `condition`). */
 export interface CerbosPlanLike {

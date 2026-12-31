@@ -95,6 +95,8 @@ const backends: Backend[] = [
           user: 'root',
           password: 'authz-root',
           database: 'authz_test',
+          // mysql2 >= 3.26 asks for this to log in without TLS; the server is a local throwaway container.
+          allowPublicKeyRetrieval: true,
         }),
         stop: () => c.stop(),
       };
